@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GIWA BatchDEX · 의도 제출(gasless)</title>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0a2420; --bg2:#06201b; --panel:#103029; --panel-2:#164237; --line:#205448;
+    --ink:#e9f6f0; --muted:#8fb8aa; --accent:#2fd9a3; --accent-2:#56c2e8; --good:#5fd0a0; --bad:#f0738a; --radius:16px;
+  }
+  *{box-sizing:border-box}
+  body{ margin:0; padding:0 16px 64px;
+    background:radial-gradient(1100px 500px at 80% -10%, rgba(86,194,232,.16), transparent 60%),
+               radial-gradient(900px 500px at 0% 0%, rgba(47,217,163,.12), transparent 55%), var(--bg);
+    color:var(--ink); font-family:"Space Grotesk",system-ui,"Malgun Gothic",sans-serif; line-height:1.5; }
+  .num{ font-family:"IBM Plex Mono",monospace; font-variant-numeric:tabular-nums; }
+  header{ max-width:760px; margin:0 auto; padding:26px 0 18px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .logo{ width:38px; height:38px; border-radius:11px; background:linear-gradient(135deg,var(--accent),#7af0c8); display:grid; place-items:center; color:#06231c; font-weight:700; }
+  .brand h1{ font-size:18px; margin:0; } .brand small{ color:var(--muted); font-size:12px; }
+  button{ font-family:inherit; cursor:pointer; border:none; border-radius:12px; font-weight:600; }
+  button:disabled{ opacity:.5; cursor:not-allowed; }
+  .btn-wallet{ background:linear-gradient(135deg,var(--accent),#5fe8be); color:#06231c; padding:11px 16px; font-size:14px; }
+  .btn-wallet.connected{ background:var(--panel-2); color:var(--ink); border:1px solid var(--line); }
+  main{ max-width:760px; margin:0 auto; display:grid; gap:18px; }
+  .card{ background:linear-gradient(180deg,var(--panel),var(--bg2)); border:1px solid var(--line); border-radius:var(--radius); padding:18px; }
+  .card h2{ margin:0 0 14px; font-size:15px; } .card h2 span{ color:var(--muted); font-weight:400; font-size:12px; margin-left:6px; }
+  .stats{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .stat{ background:rgba(255,255,255,.03); border:1px solid var(--line); border-radius:12px; padding:10px; }
+  .stat .k{ color:var(--muted); font-size:11px; } .stat .v{ font-size:15px; margin-top:3px; }
+  .row{ display:flex; gap:10px; flex-wrap:wrap; }
+  .field{ background:var(--bg2); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:10px; flex:1; min-width:120px; }
+  .field label{ color:var(--muted); font-size:12px; } .field input,.field select{ background:transparent; border:none; outline:none; color:var(--ink); font-size:18px; width:100%; font-family:"IBM Plex Mono",monospace; }
+  .field select{ font-family:inherit; font-size:15px; }
+  .mini{ background:var(--panel-2); border:1px solid var(--line); color:var(--ink); padding:9px 12px; font-size:13px; border-radius:10px; }
+  .btn-action{ width:100%; background:linear-gradient(135deg,var(--accent-2),#88d6f0); color:#062018; padding:14px; font-size:15px; }
+  .quote{ color:var(--muted); font-size:12px; margin:4px 2px 12px; } .quote b{ color:var(--accent); }
+  .log{ background:#041a16; border:1px solid var(--line); border-radius:12px; padding:12px; font-size:12px; max-height:180px; overflow:auto; }
+  .log .line{ font-family:"IBM Plex Mono",monospace; color:var(--muted); padding:3px 0; border-bottom:1px dashed rgba(255,255,255,.05); }
+  .log .ok{ color:var(--good); } .log .err{ color:var(--bad); } .log a{ color:var(--accent-2); }
+  .hint{ color:var(--muted); font-size:12px; margin-top:8px; }
+  .pill{ display:inline-block; background:rgba(47,217,163,.14); color:var(--accent); border:1px solid rgba(47,217,163,.34); padding:2px 9px; border-radius:999px; font-size:11px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="logo">◧</div>
+    <div><h1>BatchDEX · 의도 제출</h1><small>GIWA Sepolia · 서명만 하면 가스 0 (gasless)</small></div>
+  </div>
+  <button id="connectBtn" class="btn-wallet">지갑 연결</button>
+</header>
+
+<main>
+  <section class="card">
+    <h2>내 잔액 <span id="netLabel">미연결</span></h2>
+    <div class="stats">
+      <div class="stat"><div class="k">ETH</div><div class="v num" id="balEth">—</div></div>
+      <div class="stat"><div class="k">WETH</div><div class="v num" id="balWeth">—</div></div>
+      <div class="stat"><div class="k">USDC</div><div class="v num" id="balMtt">—</div></div>
+    </div>
+    <div class="hint">배치 거래는 <b>WETH·USDC</b>로 이뤄집니다. ETH는 먼저 WETH로 감싸세요. (랩핑·승인은 1회만 가스가 들고, 이후 주문은 가스 0)</div>
+  </section>
+
+  <section class="card">
+    <h2>준비 <span>1회만 필요</span></h2>
+    <div class="row">
+      <div class="field"><label>ETH ↔ WETH 수량</label><input id="wrapAmt" class="num" type="number" placeholder="0.01"></div>
+      <button class="mini" onclick="wrapEth()">ETH→WETH 랩핑</button>
+      <button class="mini" onclick="unwrapEth()">WETH→ETH 언랩</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button class="mini" onclick="approve('weth')">WETH 사용 승인</button>
+      <button class="mini" onclick="approve('mtt')">USDC 사용 승인</button>
+      <span class="hint" id="allowLabel">승인 상태 —</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>주문(의도) 작성 <span>최소 수령량 = 한계가격</span></h2>
+    <div class="field"><label>주문 종류</label>
+      <select id="side" onchange="onSideChange()">
+        <option value="buy">WETH로 USDC 사기 (sell WETH → buy USDC)</option>
+        <option value="sell">USDC 팔아 WETH 받기 (sell USDC → buy WETH)</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="field"><label id="sellLbl">매도 WETH 수량</label><input id="sellAmt" class="num" type="number" placeholder="0.01" oninput="updateQuote()"></div>
+      <div class="field"><label id="minLbl">최소 수령 USDC</label><input id="minBuy" class="num" type="number" placeholder="0.0"></div>
+    </div>
+    <div class="field"><label>유효시간(분)</label><input id="ttl" class="num" type="number" value="10"></div>
+    <div class="quote" id="quote">현재 AMM 기준가: <b id="spot">—</b> · 참고 예상 수령 <b id="estOut">—</b></div>
+    <button id="signBtn" class="btn-action" onclick="submitOrder()" disabled>지갑을 먼저 연결하세요</button>
+    <div class="hint">서명은 온체인 트랜잭션이 아니므로 <b>가스가 들지 않습니다.</b> 실제 비용은 배치가 체결될 때만 발생합니다.</div>
+  </section>
+
+  <section class="card">
+    <h2>로그</h2>
+    <div class="log" id="log"><div class="line">대기 중…</div></div>
+  </section>
+</main>
+
+<script>
+/* ── 설정: 배포 후 채우세요 ─────────────────────────────────────────── */
+const RELAYER_URL  = "http://localhost:8787";        // 중계 서버 주소
+const WETH_ADDRESS = "0xEDabfc07BE609466d4f6dD613E510CC113C6d5f2";
+const MTT_ADDRESS  = "0x1b925078DFE7B578C505d53e4D57f5F84164aE94";
+const DEX_ADDRESS  = "0x013758485DB128976c456563b05261c39743f3A4";      // 기준가 표시용
+const SETTLEMENT_ADDRESS = "0xDeE1E66AAcF0B9F9484057bB7F5B34A10B6fB474";
+
+const NETWORK = {
+  chainId: "0x164ce", chainName: "GIWA Sepolia",
+  nativeCurrency: { name:"Sepolia Ether", symbol:"ETH", decimals:18 },
+  rpcUrls:["https://sepolia-rpc.giwa.io"], blockExplorerUrls:["https://sepolia-explorer.giwa.io"]
+};
+const ERC20_ABI = [
+  "function balanceOf(address) view returns (uint256)",
+  "function approve(address,uint256) returns (bool)",
+  "function allowance(address,address) view returns (uint256)"
+];
+const WETH_ABI = ERC20_ABI.concat(["function deposit() payable","function withdraw(uint256)"]);
+const DEX_ABI  = ["function getReserve() view returns (uint256)"];
+
+const EIP712_DOMAIN = () => ({ name:"GIWA BatchDEX", version:"1", chainId:91342, verifyingContract:SETTLEMENT_ADDRESS });
+const EIP712_TYPES = { Order:[
+  {name:"maker",type:"address"},{name:"sellToken",type:"address"},{name:"buyToken",type:"address"},
+  {name:"sellAmount",type:"uint256"},{name:"minBuyAmount",type:"uint256"},{name:"nonce",type:"uint256"},{name:"deadline",type:"uint256"}
+]};
+
+let eth=null, provider, signer, account, weth, mtt, dex;
+const $=(id)=>document.getElementById(id);
+const fmt=(b,d=4)=>Number(ethers.formatEther(b)).toFixed(d);
+function log(m,c=""){ const e=document.createElement("div"); e.className="line "+c; e.innerHTML=m; $("log").prepend(e); }
+
+/* EIP-6963 멀티지갑 탐지 (MetaMask 우선) */
+const wallets=[];
+window.addEventListener("eip6963:announceProvider",e=>{ if(!wallets.some(w=>w.info?.uuid===e.detail.info?.uuid)) wallets.push(e.detail); });
+window.dispatchEvent(new Event("eip6963:requestProvider"));
+function pick(){ const m=wallets.find(w=>w.info?.rdns==="io.metamask"); if(m)return m.provider;
+  if(window.ethereum?.providers?.length){const p=window.ethereum.providers.find(p=>p.isMetaMask); if(p)return p;}
+  return window.ethereum||null; }
+
+async function connect(){
+  window.dispatchEvent(new Event("eip6963:requestProvider")); await new Promise(r=>setTimeout(r,120));
+  eth=pick(); if(!eth){ log("MetaMask를 찾지 못했습니다.","err"); return; }
+  try{
+    await eth.request({method:"eth_requestAccounts"});
+    try{ await eth.request({method:"wallet_switchEthereumChain",params:[{chainId:NETWORK.chainId}]}); }
+    catch(e){ if(e.code===4902) await eth.request({method:"wallet_addEthereumChain",params:[NETWORK]}); }
+    provider=new ethers.BrowserProvider(eth); signer=await provider.getSigner(); account=await signer.getAddress();
+    weth=new ethers.Contract(WETH_ADDRESS,WETH_ABI,signer);
+    mtt =new ethers.Contract(MTT_ADDRESS,ERC20_ABI,signer);
+    dex =new ethers.Contract(DEX_ADDRESS,DEX_ABI,provider);
+    $("connectBtn").textContent=account.slice(0,6)+"…"+account.slice(-4); $("connectBtn").classList.add("connected");
+    $("netLabel").textContent="GIWA 연결됨"; $("signBtn").disabled=false; $("signBtn").textContent="주문 서명 + 제출 (가스 0)";
+    log("연결됨: "+account,"ok"); await refresh();
+    eth.on("accountsChanged",()=>location.reload()); eth.on("chainChanged",()=>location.reload());
+  }catch(e){ log("연결 실패: "+(e.message||e),"err"); }
+}
+
+async function refresh(){
+  try{
+    const [e,w,m,aw,am]=await Promise.all([
+      provider.getBalance(account), weth.balanceOf(account), mtt.balanceOf(account),
+      weth.allowance(account,SETTLEMENT_ADDRESS), mtt.allowance(account,SETTLEMENT_ADDRESS)
+    ]);
+    $("balEth").textContent=fmt(e); $("balWeth").textContent=fmt(w); $("balMtt").textContent=fmt(m,2);
+    $("allowLabel").textContent=`승인: WETH ${aw>0n?"✓":"✗"} · USDC ${am>0n?"✓":"✗"}`;
+    await updateQuote();
+  }catch(err){ log("잔액 조회 실패(주소 확인): "+(err.message||err),"err"); }
+}
+
+async function wrapEth(){ const v=$("wrapAmt").value; if(!v) return;
+  try{ log("ETH→WETH 랩핑…"); const tx=await weth.deposit({value:ethers.parseEther(v)}); await tx.wait(); log("랩핑 완료","ok"); refresh(); }
+  catch(e){ log("랩핑 실패: "+(e.shortMessage||e.message),"err"); } }
+async function unwrapEth(){ const v=$("wrapAmt").value; if(!v) return;
+  try{ log("WETH→ETH 언랩…"); const tx=await weth.withdraw(ethers.parseEther(v)); await tx.wait(); log("언랩 완료","ok"); refresh(); }
+  catch(e){ log("언랩 실패: "+(e.shortMessage||e.message),"err"); } }
+async function approve(which){
+  try{ const c=which==="weth"?weth:mtt; log(which.toUpperCase()+" 승인…");
+    const tx=await c.approve(SETTLEMENT_ADDRESS, ethers.MaxUint256); await tx.wait(); log("승인 완료","ok"); refresh(); }
+  catch(e){ log("승인 실패: "+(e.shortMessage||e.message),"err"); } }
+
+function onSideChange(){ const buy=$("side").value==="buy";
+  $("sellLbl").textContent=buy?"매도 WETH 수량":"매도 USDC 수량";
+  $("minLbl").textContent =buy?"최소 수령 USDC":"최소 수령 WETH"; updateQuote(); }
+
+async function updateQuote(){
+  if(!account) return;
+  try{
+    const reserveMtt=await dex.getReserve(); const reserveEth=await provider.getBalance(DEX_ADDRESS);
+    if(reserveEth===0n){ $("spot").textContent="풀 없음"; return; }
+    const spot=Number(ethers.formatEther(reserveMtt))/Number(ethers.formatEther(reserveEth));
+    $("spot").textContent=`1 WETH ≈ ${spot.toFixed(2)} USDC`;
+    const v=$("sellAmt").value; if(!v||Number(v)<=0){ $("estOut").textContent="—"; return; }
+    const buy=$("side").value==="buy";
+    const amt=ethers.parseEther(v);
+    // 단독 AMM 기준 참고치(실제 배치가는 네팅·순서에 따라 달라짐)
+    const out = buy ? amt*997n*reserveMtt/(reserveEth*1000n+amt*997n)
+                    : amt*997n*reserveEth/(reserveMtt*1000n+amt*997n);
+    $("estOut").textContent=`${fmt(out, buy?2:6)} ${buy?"USDC":"WETH"}`;
+  }catch(_){}
+}
+
+async function submitOrder(){
+  try{
+    const buy=$("side").value==="buy";
+    const sellToken=buy?WETH_ADDRESS:MTT_ADDRESS;
+    const buyToken =buy?MTT_ADDRESS:WETH_ADDRESS;
+    const sellAmount=ethers.parseEther($("sellAmt").value||"0");
+    const minBuyAmount=ethers.parseEther($("minBuy").value||"0");
+    if(sellAmount<=0n){ log("매도 수량을 입력하세요.","err"); return; }
+    const deadline=Math.floor(Date.now()/1000)+Math.max(1,Number($("ttl").value||10))*60;
+    const nonce=Date.now(); // 간단한 유니크 nonce
+
+    const order={ maker:account, sellToken, buyToken,
+      sellAmount:sellAmount.toString(), minBuyAmount:minBuyAmount.toString(),
+      nonce:String(nonce), deadline:String(deadline) };
+
+    log("주문 서명 요청(가스 없음)…");
+    const signature=await signer.signTypedData(EIP712_DOMAIN(), EIP712_TYPES, order);
+
+    const res=await fetch(RELAYER_URL+"/orders",{ method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify({order,signature}) });
+    const j=await res.json();
+    if(j.ok){ log(`제출 완료 → 배치 #${j.batchId} (${j.placedIn})`,"ok"); }
+    else log("제출 거부: "+j.error,"err");
+  }catch(e){ log("서명/제출 실패: "+(e.shortMessage||e.message||e),"err"); }
+}
+$("connectBtn").addEventListener("click",connect);
+</script>
+</body>
+</html>

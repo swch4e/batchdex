@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GIWA BatchDEX · 관리자 정산</title>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0a2420; --bg2:#06201b; --panel:#103029; --panel-2:#164237; --line:#205448;
+    --ink:#e9f6f0; --muted:#8fb8aa; --accent:#2fd9a3; --accent-2:#56c2e8; --good:#5fd0a0; --bad:#f0738a; --radius:16px;
+  }
+  *{box-sizing:border-box}
+  body{ margin:0; padding:0 16px 64px;
+    background:radial-gradient(1200px 500px at 80% -10%, rgba(86,194,232,.16), transparent 60%),
+               radial-gradient(900px 500px at 0% 0%, rgba(47,217,163,.12), transparent 55%), var(--bg);
+    color:var(--ink); font-family:"Space Grotesk",system-ui,"Malgun Gothic",sans-serif; line-height:1.5; }
+  .num{ font-family:"IBM Plex Mono",monospace; font-variant-numeric:tabular-nums; }
+  header{ max-width:1040px; margin:0 auto; padding:24px 0 16px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .logo{ width:38px; height:38px; border-radius:11px; background:linear-gradient(135deg,var(--accent),#7af0c8); display:grid; place-items:center; color:#06231c; font-weight:700; }
+  .brand h1{ font-size:18px; margin:0; } .brand small{ color:var(--muted); font-size:12px; }
+  button{ font-family:inherit; cursor:pointer; border:none; border-radius:11px; font-weight:600; }
+  button:disabled{ opacity:.5; cursor:not-allowed; }
+  .btn-wallet{ background:linear-gradient(135deg,var(--accent),#5fe8be); color:#06231c; padding:10px 15px; font-size:14px; }
+  .btn-wallet.connected{ background:var(--panel-2); color:var(--ink); border:1px solid var(--line); }
+  main{ max-width:1040px; margin:0 auto; display:grid; gap:16px; grid-template-columns:1fr; }
+  @media(min-width:880px){ main{ grid-template-columns:1.4fr 1fr; } .span2{ grid-column:1/-1; } }
+  .card{ background:linear-gradient(180deg,var(--panel),var(--bg2)); border:1px solid var(--line); border-radius:var(--radius); padding:16px; }
+  .card h2{ margin:0 0 12px; font-size:15px; } .card h2 span{ color:var(--muted); font-weight:400; font-size:12px; margin-left:6px; }
+  .ctrl{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  input[type=range]{ flex:1; accent-color:var(--accent); min-width:160px; }
+  .mini{ background:var(--panel-2); border:1px solid var(--line); color:var(--ink); padding:9px 12px; font-size:13px; border-radius:10px; }
+  .btn-open{ background:linear-gradient(135deg,var(--accent),#5fe8be); color:#06231c; padding:10px 14px; font-size:14px; }
+  .btn-settle{ width:100%; background:linear-gradient(135deg,var(--accent-2),#88d6f0); color:#062018; padding:14px; font-size:15px; }
+  .timer{ font-family:"IBM Plex Mono",monospace; font-size:24px; }
+  .field{ background:var(--bg2); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  .field label{ color:var(--muted); font-size:11px; } .field input{ background:transparent; border:none; outline:none; color:var(--ink); font-size:15px; width:100%; font-family:"IBM Plex Mono",monospace; }
+  table{ width:100%; border-collapse:collapse; font-size:12px; }
+  th,td{ text-align:right; padding:7px 6px; border-bottom:1px solid var(--line); }
+  th:first-child,td:first-child{ text-align:left; }
+  th{ color:var(--muted); font-weight:500; font-size:11px; }
+  .tag{ padding:1px 7px; border-radius:999px; font-size:10px; border:1px solid var(--line); }
+  .buy{ color:var(--accent); border-color:rgba(47,217,163,.4); } .sell{ color:var(--accent-2); border-color:rgba(86,194,232,.4); }
+  .bad{ color:var(--bad); } .good{ color:var(--good); }
+  .sum{ display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin:10px 0; }
+  .sumcell{ background:rgba(255,255,255,.03); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  .sumcell .k{ color:var(--muted); font-size:11px; } .sumcell .v{ font-size:14px; margin-top:2px; }
+  .reorder li{ display:flex; align-items:center; gap:8px; background:var(--bg2); border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin-bottom:6px; font-size:12px; }
+  .reorder li .o{ flex:1; } .reorder button{ background:var(--panel-2); border:1px solid var(--line); color:var(--ink); border-radius:8px; padding:2px 8px; }
+  ul.reorder{ list-style:none; margin:0; padding:0; }
+  .log{ background:#041a16; border:1px solid var(--line); border-radius:12px; padding:12px; font-size:12px; max-height:180px; overflow:auto; }
+  .log .line{ font-family:"IBM Plex Mono",monospace; color:var(--muted); padding:3px 0; border-bottom:1px dashed rgba(255,255,255,.05); }
+  .log .ok{ color:var(--good); } .log .err{ color:var(--bad); } .log a{ color:var(--accent-2); }
+  .hint{ color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="logo">⚙</div>
+    <div><h1>BatchDEX · 관리자(solver)</h1><small>GIWA Sepolia · 배치 수집·네팅·순서재구성·정산</small></div>
+  </div>
+  <button id="connectBtn" class="btn-wallet">지갑 연결</button>
+</header>
+
+<main>
+  <!-- 좌: 수집 + 주문목록 + 정산 -->
+  <section class="card span2">
+    <h2>① 배치 수집 윈도우 <span id="netLabel">미연결</span></h2>
+    <div class="ctrl">
+      <span class="hint">수집 시간</span>
+      <input id="winRange" type="range" min="1" max="30" value="15" oninput="$('winVal').textContent=this.value+'초'">
+      <b id="winVal" class="num">15초</b>
+      <button class="btn-open" onclick="openBatch()">배치 열기 ▶</button>
+      <span class="timer" id="timer">--</span>
+    </div>
+    <div class="hint" id="batchInfo" style="margin-top:8px">배치를 열면 그 시간 동안 들어온 서명 주문이 모입니다.</div>
+  </section>
+
+  <section class="card">
+    <h2>② 수집된 주문 <span id="ordCount">0건</span></h2>
+    <div style="overflow:auto; max-height:320px">
+      <table id="ordTable">
+        <thead><tr><th>maker</th><th>종류</th><th>매도</th><th>최소수령</th><th>예상수령</th><th>판정</th></tr></thead>
+        <tbody><tr><td colspan="6" class="hint">아직 없음</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 우: 네팅 + 순서재구성 -->
+  <section class="card">
+    <h2>③ 네팅(상계) <span>ETH↔Token 반대주문 매칭</span></h2>
+    <div class="ctrl" style="margin-bottom:8px">
+      <div class="field" style="flex:1"><label>청산가격 (USDC per WETH, 비우면 AMM 기준가)</label><input id="price" class="num" placeholder="자동(spot)"></div>
+      <button class="mini" onclick="recompute()">네팅 계산 ↻</button>
+    </div>
+    <div class="sum" id="nettingSum"></div>
+    <div class="hint">상계된 물량은 AMM을 거치지 않아 슬리피지가 없습니다. 남는 잔여분만 아래 순서대로 AMM에 보냅니다.</div>
+  </section>
+
+  <section class="card">
+    <h2>④ 잔여분 순서 재구성 <span>위/아래로 순서 변경 → 결과가 바뀜</span></h2>
+    <ul class="reorder" id="reorderList"><li class="hint">네팅 계산을 먼저 누르세요</li></ul>
+    <button id="settleBtn" class="btn-settle" onclick="settle()" disabled>정산 실행 (관리자 가스 부담)</button>
+    <div class="hint" id="settleHint" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card span2">
+    <h2>로그</h2>
+    <div class="log" id="log"><div class="line">대기 중…</div></div>
+  </section>
+</main>
+
+<script>
+/* ── 설정: 배포 후 채우세요 ─────────────────────────────────────────── */
+const RELAYER_URL  = "http://localhost:8787";
+const WETH_ADDRESS = "0xEDabfc07BE609466d4f6dD613E510CC113C6d5f2";
+const MTT_ADDRESS  = "0x1b925078DFE7B578C505d53e4D57f5F84164aE94";
+const DEX_ADDRESS  = "0x013758485DB128976c456563b05261c39743f3A4";
+const SETTLEMENT_ADDRESS = "0xDeE1E66AAcF0B9F9484057bB7F5B34A10B6fB474";
+
+const NETWORK = {
+  chainId:"0x164ce", chainName:"GIWA Sepolia",
+  nativeCurrency:{name:"Sepolia Ether",symbol:"ETH",decimals:18},
+  rpcUrls:["https://sepolia-rpc.giwa.io"], blockExplorerUrls:["https://sepolia-explorer.giwa.io"]
+};
+const DEX_ABI=["function getReserve() view returns (uint256)"];
+const SETTLEMENT_ABI=[
+  "function settleBatch((address maker,address sellToken,address buyToken,uint256 sellAmount,uint256 minBuyAmount,uint256 nonce,uint256 deadline)[] orders, bytes[] signatures, uint256[] buyAmounts, (uint8 dir,uint256 amountIn,uint256 minOut)[] ammActions)"
+];
+const ONE=10n**18n, WETH=WETH_ADDRESS.toLowerCase();
+
+let eth=null, provider, signer, account, dex, settlement;
+let batch=null;             // 중계서버에서 받은 현재 배치
+let plan=null;              // 계산된 정산안 {netted[], residual[], side[], reserveEth0, reserveMtt0, pScaled}
+let residualOrder=[];       // 잔여분 처리 순서 (orders index 배열)
+const $=(id)=>document.getElementById(id);
+const fmt=(b,d=4)=>Number(ethers.formatEther(b)).toFixed(d);
+const short=(a)=>a.slice(0,6)+"…"+a.slice(-4);
+function log(m,c=""){ const e=document.createElement("div"); e.className="line "+c; e.innerHTML=m; $("log").prepend(e); }
+
+/* 지갑 연결 */
+const wallets=[]; window.addEventListener("eip6963:announceProvider",e=>{ if(!wallets.some(w=>w.info?.uuid===e.detail.info?.uuid)) wallets.push(e.detail); });
+window.dispatchEvent(new Event("eip6963:requestProvider"));
+function pick(){ const m=wallets.find(w=>w.info?.rdns==="io.metamask"); if(m)return m.provider; if(window.ethereum?.providers?.length){const p=window.ethereum.providers.find(p=>p.isMetaMask); if(p)return p;} return window.ethereum||null; }
+async function connect(){
+  window.dispatchEvent(new Event("eip6963:requestProvider")); await new Promise(r=>setTimeout(r,120));
+  eth=pick(); if(!eth){ log("MetaMask를 찾지 못했습니다.","err"); return; }
+  try{
+    await eth.request({method:"eth_requestAccounts"});
+    try{ await eth.request({method:"wallet_switchEthereumChain",params:[{chainId:NETWORK.chainId}]}); }
+    catch(e){ if(e.code===4902) await eth.request({method:"wallet_addEthereumChain",params:[NETWORK]}); }
+    provider=new ethers.BrowserProvider(eth); signer=await provider.getSigner(); account=await signer.getAddress();
+    dex=new ethers.Contract(DEX_ADDRESS,DEX_ABI,provider);
+    settlement=new ethers.Contract(SETTLEMENT_ADDRESS,SETTLEMENT_ABI,signer);
+    $("connectBtn").textContent=short(account); $("connectBtn").classList.add("connected"); $("netLabel").textContent="GIWA 연결됨";
+    log("관리자 연결: "+account,"ok"); pollBatch();
+    eth.on("chainChanged",()=>location.reload());
+  }catch(e){ log("연결 실패: "+(e.message||e),"err"); }
+}
+
+/* 배치 열기 */
+async function openBatch(){
+  try{
+    const seconds=Number($("winRange").value);
+    const r=await fetch(RELAYER_URL+"/batch/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({seconds})});
+    const j=await r.json();
+    log(`배치 #${j.batchId} 열림 — ${j.seconds}초 수집 시작`,"ok");
+  }catch(e){ log("배치 열기 실패(중계서버 확인): "+(e.message||e),"err"); }
+}
+
+/* 배치 폴링 */
+async function pollBatch(){
+  try{
+    const r=await fetch(RELAYER_URL+"/batch"); const j=await r.json();
+    batch=j;
+    const sec=Math.ceil((j.remainingMs||0)/1000);
+    $("timer").textContent = j.open ? `${sec}s` : "닫힘";
+    $("batchInfo").textContent = `배치 #${j.batchId} · ${j.open?"수집중":"닫힘"} · 대기열 ${j.queued}건`;
+    $("ordCount").textContent = (j.orders?.length||0)+"건";
+    if(!j.open) renderOrders();   // 닫히면 표 갱신(계산 전 상태)
+  }catch(_){ $("timer").textContent="서버?"; }
+  setTimeout(pollBatch, 1000);
+}
+
+function classify(e){ return e.order.sellToken.toLowerCase()===WETH ? "buyMtt" : "sellMtt"; }
+
+/* 주문 표 (plan 있으면 예상수령/판정 포함) */
+function renderOrders(){
+  const tb=$("ordTable").querySelector("tbody"); tb.innerHTML="";
+  const orders=batch?.orders||[];
+  if(orders.length===0){ tb.innerHTML='<tr><td colspan="6" class="hint">아직 없음</td></tr>'; return; }
+  orders.forEach((e,i)=>{
+    const side=classify(e), o=e.order;
+    const tr=document.createElement("tr");
+    let est="—", verdict="";
+    if(plan){
+      const buy=plan.buyAmounts[i];
+      est=fmt(buy, side==="buyMtt"?2:6)+(side==="buyMtt"?" USDC":" WETH");
+      const ok=buy>=BigInt(o.minBuyAmount);
+      verdict=ok?'<span class="good">충족</span>':'<span class="bad">한계미달</span>';
+    }
+    tr.innerHTML=`<td>${short(o.maker)}</td>
+      <td><span class="tag ${side==="buyMtt"?"buy":"sell"}">${side==="buyMtt"?"WETH→USDC":"USDC→WETH"}</span></td>
+      <td class="num">${fmt(BigInt(o.sellAmount), side==="buyMtt"?4:2)}</td>
+      <td class="num">${fmt(BigInt(o.minBuyAmount), side==="buyMtt"?2:6)}</td>
+      <td class="num">${est}</td><td>${verdict}</td>`;
+    tb.appendChild(tr);
+  });
+}
+
+/* ③ 네팅 계산 */
+async function recompute(){
+  if(!batch || !batch.orders || batch.orders.length===0){ log("수집된 주문이 없습니다.","err"); return; }
+  const orders=batch.orders;
+  const reserveMtt0=BigInt(await dex.getReserve());
+  const reserveEth0=BigInt(await provider.getBalance(DEX_ADDRESS));
+  if(reserveEth0===0n){ log("AMM 풀이 비어있습니다.","err"); return; }
+
+  let pScaled;
+  const pin=$("price").value;
+  if(pin && Number(pin)>0) pScaled=ethers.parseEther(String(pin)); // MTT per WETH × 1e18
+  else pScaled=reserveMtt0*ONE/reserveEth0;                        // AMM spot
+
+  // 양측 집계
+  let totalWethIn=0n, totalMttIn=0n;
+  orders.forEach(e=>{ if(classify(e)==="buyMtt") totalWethIn+=BigInt(e.order.sellAmount); else totalMttIn+=BigInt(e.order.sellAmount); });
+  const matchedWeth = (totalWethIn < totalMttIn*ONE/pScaled) ? totalWethIn : totalMttIn*ONE/pScaled;
+  const matchedMtt  = matchedWeth*pScaled/ONE;
+
+  // 주문별 네팅 + 잔여 산출 (레그별 정확 분배 → give합==receive합, 1 wei 초과 지급 방지)
+  const netted=new Array(orders.length).fill(0n);   // 매수자산(buyToken) 단위로 받은 네팅분
+  const residual=new Array(orders.length).fill(0n); // 매도자산(sellToken) 잔여분 → AMM
+  const side=orders.map(classify);
+  const buyIdx  = orders.map((_,i)=>i).filter(i=>side[i]==="buyMtt");
+  const sellIdx = orders.map((_,i)=>i).filter(i=>side[i]==="sellMtt");
+  const w=(i)=>BigInt(orders[i].order.sellAmount);
+  const wGiven=distribute(matchedWeth, buyIdx,  w);  // buyMtt가 내놓는 WETH (합=matchedWeth)
+  const mRecv =distribute(matchedMtt , buyIdx,  w);  // buyMtt가 받는 MTT  (합=matchedMtt)
+  const mGiven=distribute(matchedMtt , sellIdx, w);  // sellMtt가 내놓는 MTT (합=matchedMtt)
+  const wRecv =distribute(matchedWeth, sellIdx, w);  // sellMtt가 받는 WETH (합=matchedWeth)
+  orders.forEach((e,i)=>{
+    if(side[i]==="buyMtt"){ netted[i]=mRecv[i]; residual[i]=BigInt(e.order.sellAmount)-wGiven[i]; }
+    else                  { netted[i]=wRecv[i]; residual[i]=BigInt(e.order.sellAmount)-mGiven[i]; }
+  });
+
+  plan={ netted, residual, side, reserveEth0, reserveMtt0, pScaled, totalWethIn, totalMttIn, matchedWeth, buyAmounts:[] };
+  // 잔여분 처리 순서 = 잔여가 있는 주문들(기본: 들어온 순서)
+  residualOrder = orders.map((_,i)=>i).filter(i=>residual[i]>0n);
+
+  // 네팅 요약 표시
+  const matchPct = totalWethIn>0n ? Number(matchedWeth*10000n/totalWethIn)/100 : 0;
+  $("nettingSum").innerHTML=`
+    <div class="sumcell"><div class="k">청산가격</div><div class="v num">${fmt(pScaled,2)} USDC/WETH</div></div>
+    <div class="sumcell"><div class="k">상계 매칭(WETH)</div><div class="v num">${fmt(matchedWeth)} (${matchPct.toFixed(1)}%)</div></div>
+    <div class="sumcell"><div class="k">WETH측 유입</div><div class="v num">${fmt(totalWethIn)}</div></div>
+    <div class="sumcell"><div class="k">USDC측 유입</div><div class="v num">${fmt(totalMttIn,2)}</div></div>`;
+
+  simulateAndRender();
+  log("네팅 계산 완료 — 잔여 "+residualOrder.length+"건을 AMM 순차 처리","ok");
+}
+
+/* ④ 잔여분 순차 AMM 시뮬레이션 + 표/리스트 렌더 */
+function getAmountOut(inp, inRes, outRes){ const f=inp*997n; return f*outRes/(inRes*1000n+f); }
+// total을 weightOf 비율로 정수 분배하되, 합이 정확히 total이 되도록 나머지 dust를 최대가중치 주문에 부여
+function distribute(total, idxs, weightOf){
+  const out={}; let sumW=0n; idxs.forEach(i=>sumW+=weightOf(i));
+  if(sumW===0n){ idxs.forEach(i=>out[i]=0n); return out; }
+  let used=0n, maxI=idxs[0];
+  idxs.forEach(i=>{ const p=total*weightOf(i)/sumW; out[i]=p; used+=p; if(weightOf(i)>weightOf(maxI))maxI=i; });
+  out[maxI]+=(total-used);
+  return out;
+}
+function simulateAndRender(){
+  if(!plan) return;
+  const orders=batch.orders;
+  let rE=plan.reserveEth0, rM=plan.reserveMtt0;
+  const ammOut=new Array(orders.length).fill(0n);
+  const ammActions=[];
+  residualOrder.forEach(i=>{
+    if(plan.side[i]==="buyMtt"){
+      const inW=plan.residual[i]; const out=getAmountOut(inW,rE,rM); rE+=inW; rM-=out; ammOut[i]=out;
+      ammActions.push({idx:i, dir:0, amountIn:inW, minOut:out*995n/1000n});
+    } else {
+      const inM=plan.residual[i]; const out=getAmountOut(inM,rM,rE); rM+=inM; rE-=out; ammOut[i]=out;
+      ammActions.push({idx:i, dir:1, amountIn:inM, minOut:out*995n/1000n});
+    }
+  });
+  plan.buyAmounts = plan.netted.map((n,i)=>n+ammOut[i]);
+  plan.ammActions = ammActions;
+
+  // 한계가격 위반 체크
+  let violations=0;
+  orders.forEach((e,i)=>{ if(plan.buyAmounts[i] < BigInt(e.order.minBuyAmount)) violations++; });
+
+  // 순서 리스트
+  const ul=$("reorderList"); ul.innerHTML="";
+  if(residualOrder.length===0){ ul.innerHTML='<li class="hint">잔여분 없음 — 전량 네팅되었습니다.</li>'; }
+  residualOrder.forEach((i,pos)=>{
+    const o=orders[i].order, s=plan.side[i];
+    const li=document.createElement("li");
+    li.innerHTML=`<span class="o"><b>${pos+1}.</b> ${short(o.maker)} · ${s==="buyMtt"?"WETH→USDC":"USDC→WETH"} · 잔여 ${fmt(plan.residual[i], s==="buyMtt"?4:2)} → 받음 ${fmt(ammOut[i], s==="buyMtt"?2:6)}</span>`;
+    const up=document.createElement("button"); up.textContent="▲"; up.onclick=()=>move(pos,-1);
+    const dn=document.createElement("button"); dn.textContent="▼"; dn.onclick=()=>move(pos,1);
+    li.appendChild(up); li.appendChild(dn); ul.appendChild(li);
+  });
+
+  renderOrders();
+  $("settleBtn").disabled = !(orders.length>0);
+  $("settleHint").innerHTML = violations>0
+    ? `<span class="bad">⚠ ${violations}건이 한계가격 미달입니다. 청산가격을 올리거나 순서를 바꾸세요. (이대로 정산하면 revert)</span>`
+    : `<span class="good">모든 주문이 한계가격을 충족합니다. 정산 가능.</span>`;
+}
+function move(pos,dir){ const t=pos+dir; if(t<0||t>=residualOrder.length) return;
+  [residualOrder[pos],residualOrder[t]]=[residualOrder[t],residualOrder[pos]]; simulateAndRender(); }
+
+/* ⑤ 정산 실행 */
+async function settle(){
+  if(!plan){ log("먼저 네팅 계산을 누르세요.","err"); return; }
+  const orders=batch.orders;
+  try{
+    const ordersArg=orders.map(e=>{ const o=e.order; return [o.maker,o.sellToken,o.buyToken,
+      BigInt(o.sellAmount),BigInt(o.minBuyAmount),BigInt(o.nonce),BigInt(o.deadline)]; });
+    const sigs=orders.map(e=>e.signature);
+    const buyArr=plan.buyAmounts;
+    const amm=plan.ammActions.map(a=>[a.dir, a.amountIn, a.minOut]);
+
+    log("정산 트랜잭션 전송 중…");
+    const tx=await settlement.settleBatch(ordersArg, sigs, buyArr, amm);
+    const url=NETWORK.blockExplorerUrls[0]+"/tx/"+tx.hash;
+    log(`전송됨: <a href="${url}" target="_blank">${tx.hash.slice(0,14)}…</a>`);
+    const rc=await tx.wait();
+    log(`정산 성공! (블록 ${rc.blockNumber})`,"ok");
+    await fetch(RELAYER_URL+"/batch/settle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({txHash:tx.hash})});
+    plan=null; residualOrder=[]; $("nettingSum").innerHTML=""; $("reorderList").innerHTML='<li class="hint">정산 완료</li>'; $("settleBtn").disabled=true;
+  }catch(e){ log("정산 실패: "+(e.shortMessage||e.reason||e.message||e),"err"); }
+}
+
+$("connectBtn").addEventListener("click",connect);
+</script>
+</body>
+</html>
